@@ -1,6 +1,7 @@
 """Local-only FastAPI application for DYDDY."""
 import asyncio
 import logging
+import ipaddress
 import os
 import re
 from contextlib import asynccontextmanager, suppress
@@ -60,7 +61,13 @@ app.mount("/static", StaticFiles(directory=ROOT / "frontend/static"), name="stat
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
-    if request.method == "POST" and request.headers.get("X-DYDDY-Request") != "1":
+    try:
+        local = ipaddress.ip_address(request.client.host).is_loopback
+    except (ValueError, AttributeError):
+        local = False
+    if request.url.scheme != "https" or not local:
+        response = JSONResponse({"error": "HTTPS and a loopback connection are required."}, status_code=403)
+    elif request.method == "POST" and request.headers.get("X-DYDDY-Request") != "1":
         response = JSONResponse({"error": "Invalid request."}, status_code=403)
     else:
         response = await call_next(request)
@@ -85,9 +92,8 @@ def cookie(request):
 
 
 def set_cookie(response, token):
-    # Local loopback HTTP only. HTTPS production deployment must use Secure cookies.
     response.set_cookie(COOKIE, token, max_age=AUTH_TTL, httponly=True,
-                        secure=False, samesite="strict", path="/")
+                        secure=True, samesite="strict", path="/")
 
 
 @app.get("/")
@@ -150,16 +156,18 @@ async def verify(request: Request, body: Verification):
 async def reset(request: Request):
     app.state.store.revoke(cookie(request))
     response = JSONResponse({"reset": True})
-    response.delete_cookie(COOKIE, path="/", samesite="strict", httponly=True)
+    response.delete_cookie(COOKIE, path="/", samesite="strict", httponly=True, secure=True)
     return response
 
 
 @app.get("/private")
 async def private(request: Request):
-    status = app.state.store.status(cookie(request))
-    if not status or not status["verified"]:
+    if not app.state.store.consume_access(cookie(request)):
         return RedirectResponse("/", 303)
-    return HTMLResponse("""<!doctype html><html lang="en"><head><meta charset="utf-8">
+    response = HTMLResponse("""<!doctype html><html lang="en"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>DYDDY</title><link rel="stylesheet" href="/static/style.css"></head>
+    <title>DYDDY</title><link rel="stylesheet" href="/static/style.css">
+    <script defer src="/static/private.js"></script></head>
     <body class="private"><main>DYDDY</main></body></html>""")
+    response.delete_cookie(COOKIE, path="/", samesite="strict", httponly=True, secure=True)
+    return response

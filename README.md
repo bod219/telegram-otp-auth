@@ -30,10 +30,25 @@ In Notepad, put your BotFather token after TELEGRAM_BOT_TOKEN= and the newly gen
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Open http://127.0.0.1:8000 in your browser. Keep the terminal running. Telegram delivery requires internet access; the site itself is local. Stop with Ctrl+C. To open in VS Code, run code . from the project directory.
+### Trusted local HTTPS on Windows
+
+Install [mkcert](https://github.com/FiloSottile/mkcert) using its official Windows instructions. The following **one-time** command adds mkcert's local CA to your Windows trust store; run it only if you approve that operating-system trust change. Protect the CA private key: anyone with it can impersonate sites on machines trusting that CA. Never share or commit it. The agent has not installed a CA or changed the trust store.
+
+```powershell
+mkcert -install
+New-Item -ItemType Directory -Force certs
+mkcert -cert-file certs/localhost.pem -key-file certs/localhost-key.pem localhost 127.0.0.1
+```
+
+Keep `certs` private and local. For each startup, from the project directory:
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-proxy-headers --ssl-certfile certs/localhost.pem --ssl-keyfile certs/localhost-key.pem
+```
+
+Open https://127.0.0.1:8000/ in your browser. Do not bypass certificate warnings; fix the certificate or trust setup instead. Keep the terminal running. Telegram delivery requires internet access; the site itself is local. Stop with Ctrl+C.
 
 If you already cloned this repository, run git pull instead of cloning again. If you see a polling conflict, stop any other instance of the same bot. Do not delete someone else's webhook.
 
@@ -53,8 +68,9 @@ If you already cloned this repository, run git pull instead of cloning again. If
 - Browser sessions and link challenges use cryptographically random tokens; the database stores hashes.
 - OTPs are generated with Python secrets, stored as keyed HMACs, expire after at most five minutes and are single-use.
 - Five failed verification attempts per challenge; 30-second resend cooldown and five sends per chat per hour.
-- The protected page checks authorization on the server. Cookies are HttpOnly and SameSite=Strict; mutation endpoints require a same-origin custom header and CORS is not enabled.
-- V1 is **local-only**, using loopback HTTP, a single worker, and an SQLite database. Do not expose it through a public interface or tunnel. Public hosting requires HTTPS, Secure cookies, a deployment-specific threat model, more comprehensive rate limiting and tests, explicit consent UX, and review of session/link abuse risks.
+- The protected page atomically consumes and deletes the verified session on first access. Refresh or another request requires a new verification. Responses use `no-store`; a restored history page redirects away.
+- Cookies are Secure, HttpOnly and SameSite=Strict; mutation endpoints require a custom header and CORS is not enabled. Telegram requests use httpx's default TLS certificate verification.
+- V1 requires HTTPS and loopback clients, using a single worker and SQLite. Run with `--no-proxy-headers` as shown; do not expose it through a public interface, reverse proxy, or tunnel.
 - Do not use this app for sensitive accounts or real production authentication without a professional security review.
 - No AI model is needed at runtime; one coding agent is sufficient. No code from the separate reverse-engineered repository is included.
 

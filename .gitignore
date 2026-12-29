@@ -6,6 +6,9 @@
 *.sqlite3
 *.sqlite3-*
 data/
+certs/
+*.pem
+*.key
 .venv/
 venv/
 __pycache__/

@@ -181,3 +181,12 @@ class AuthStore:
             row = self._row(db, token)
             if row:
                 db.execute("DELETE FROM sessions WHERE sid=?", (row["sid"],))
+
+    def consume_access(self, token):
+        """Consume a verified session and its grant in one write transaction."""
+        with self.transaction() as db:
+            row = self._row(db, token)
+            if not row or not row["verified"]:
+                return False
+            db.execute("DELETE FROM sessions WHERE sid=?", (row["sid"],))
+            return True

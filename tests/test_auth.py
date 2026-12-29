@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from app.auth import AuthError, AuthStore
@@ -79,6 +80,16 @@ class AuthTests(unittest.TestCase):
         self.assertEqual(token, same)
         self.assertFalse(self.store.link_chat(first, 42))
         self.assertTrue(self.store.link_chat(second, 42))
+
+    def test_one_concurrent_access_consumes_session(self):
+        token, _ = self.linked()
+        _, code, _ = self.store.issue(token)
+        self.assertTrue(self.store.verify(token, code))
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(pool.map(self.store.consume_access, [token] * 8))
+        self.assertEqual(results.count(True), 1)
+        self.assertIsNone(self.store.status(token))
+        self.assertFalse(self.store.verify(token, code))
 
 
 if __name__ == "__main__":

@@ -22,7 +22,11 @@ async function api(path, body) {
   return result;
 }
 function showState(state) {
-  if (state.verified) { location.replace("/private"); return; }
+  if (state.verified) {
+    // The submit handler owns navigation while verification is in flight.
+    if (!busy) location.replace("/private");
+    return;
+  }
   linked = state.linked;
   locked = state.locked;
   if (linked) {
